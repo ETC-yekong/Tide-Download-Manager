@@ -559,9 +559,9 @@ fn open_download_dir(configured: Option<String>) -> io::Result<()> {
     spawn::open_path(&dir)
 }
 
-/// Failure details are copied with `wl-copy`, which is the only clipboard tool
-/// guaranteed to understand Wayland. It forks into the background to serve the
-/// selection, so waiting for the parent process is cheap.
+/// Copy failure details to the system clipboard through a small platform
+/// helper: `wl-copy` on Linux/Wayland, `clip.exe` on Windows, `pbcopy` on macOS.
+/// The helper is selected at compile time per target.
 async fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let owned = text.to_string();
     let joined = tokio::task::spawn_blocking(move || write_clipboard(&owned))
@@ -570,22 +570,38 @@ async fn copy_to_clipboard(text: &str) -> Result<(), String> {
     joined
 }
 
+#[cfg(target_os = "linux")]
+fn clipboard_command() -> (&'static str, &'static [&'static str], &'static str) {
+    ("wl-copy", &[], "wl-clipboard")
+}
+
+#[cfg(target_os = "windows")]
+fn clipboard_command() -> (&'static str, &'static [&'static str], &'static str) {
+    ("clip", &[], "Windows clip.exe")
+}
+
+#[cfg(target_os = "macos")]
+fn clipboard_command() -> (&'static str, &'static [&'static str], &'static str) {
+    ("pbcopy", &[], "macOS pbcopy")
+}
+
 fn write_clipboard(text: &str) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command as ProcessCommand, Stdio};
 
-    let mut child = ProcessCommand::new("wl-copy")
+    let (program, args, install_hint) = clipboard_command();
+    let mut command = ProcessCommand::new(program);
+    command.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| {
-            if err.kind() == io::ErrorKind::NotFound {
-                "找不到 wl-copy（请安装 wl-clipboard）".to_string()
-            } else {
-                format!("无法启动 wl-copy：{err}")
-            }
-        })?;
+        .stderr(Stdio::null());
+    let mut child = command.spawn().map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            format!("找不到 {program}（请安装 {install_hint}）")
+        } else {
+            format!("无法启动 {program}：{err}")
+        }
+    })?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(text.as_bytes())
@@ -593,11 +609,11 @@ fn write_clipboard(text: &str) -> Result<(), String> {
     }
     let status = child
         .wait()
-        .map_err(|err| format!("wl-copy 运行失败：{err}"))?;
+        .map_err(|err| format!("{program} 运行失败：{err}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("wl-copy 退出码 {status}"))
+        Err(format!("{program} 退出码 {status}"))
     }
 }
 

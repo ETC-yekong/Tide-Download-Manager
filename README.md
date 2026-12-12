@@ -6,7 +6,7 @@
 ![version](https://img.shields.io/badge/version-0.4.0--dev-blue)
 
 Tide Download Manager 是 IDM / NDM 同类的下载管理器：**浏览器插件接管下载 → 后台 daemon 多连接分段下载 →
-断点续传 → 下载完成自动收尾**。核心引擎约 3 MB、常驻后台，Linux 下原生 Wayland、适配各类 DE/WM。
+断点续传 → 下载完成自动收尾**。核心引擎约 3 MB、常驻后台，原生 Wayland GUI 适配各类 Linux DE/WM，并支持 Windows / macOS 桌面端。
 
 ```
 浏览器 (Chrome/Edge/Firefox)
@@ -37,7 +37,7 @@ tide-gui        ~/Downloads/文件.part ─► 完成时 rename
 | 🖥 浏览器接管 | Chrome/Edge/Brave/Firefox MV3 扩展 + Native Messaging（凭扩展 ID 白名单，任何网页无法调用）— **待商店上架** |
 | 💤 常驻后台 | `tided` 单实例守护进程；systemd user unit / launchd / 注册表自启；空闲仅一个 epoll wait |
 | 🪶 体积小 | release 构建：`tided` 3.0 MB / `tide` 898 KB / `tide-host` 869 KB；不链 OpenSSL |
-| 🐧 Linux 原生 | Wayland 原生窗口（winit + 软件渲染）、SNI 托盘、XDG 目录、`tide://` scheme；无 X11 依赖 |
+| 🖥 跨平台 GUI | Slint + winit 桌面端：Linux 用原生 Wayland（无 X11 依赖）、Windows/macOS 用系统原生窗口，统一软件渲染 |
 | 🎨 可定制外观 | GUI 支持跟随系统/浅色/深色三种模式，8 种主题色可选，设置可持久化 |
 | 🛡 安全 | socket 0600、文件名清洗、只写用户指定目录、不执行 shell |
 
@@ -53,7 +53,7 @@ cargo build --release -p tided -p tide-cli -p tide-host -p tide-gui
 ./target/release/tide ls          # 进度
 ./target/release/tide watch       # 实时刷新
 
-# 3. 启动桌面端（Wayland）
+# 3. 启动桌面端（Linux Wayland / Windows / macOS）
 ./target/release/tide-gui
 ```
 
@@ -108,7 +108,7 @@ cargo test -p tide-ipc -p tide-core
 bash scripts/smoke.sh
 ```
 
-`tide-gui`（Wayland 桌面端）需要 Slint 支持，单独构建：
+`tide-gui`（Slint 桌面端）单独构建：
 
 ```bash
 cargo build --release -p tide-gui
@@ -122,7 +122,7 @@ crates/tide-core/  下载引擎（探测/分段/窃取/限速/续传/队列）
 crates/tided/      常驻守护进程
 crates/tide-cli/   命令行客户端
 crates/tide-host/  浏览器宿主 + manifest 安装/卸载
-crates/tide-gui/   Slint Wayland 桌面端
+crates/tide-gui/   Slint 跨平台桌面端（Linux Wayland / Windows / macOS）
 extension/         Chrome MV3 + Firefox 扩展
 packaging/         systemd/desktop/PKGBUILD/deb/rpm/AppImage/macOS/Windows
 docs/              DESIGN（设计）/ IPC（协议）/ INSTALL / LINUX
@@ -137,7 +137,7 @@ scripts/           smoke.sh（冒烟）、range_server.py（可控速测试服�
 3. **续传可靠**：断点信息旁挂 `<目标>.tidemeta`（≤1 次/秒落盘），恢复时校验总长 + ETag，
    `If-Range` 防止服务器端内容变化后拼出坏文件；完成时 `rename` 原子收尾，绝不清空已有同名文件。
 4. **单实例**：socket bind 原子抢锁；CLI/GUI/扩展按需拉起 daemon，崩溃自动恢复 + `auto_resume`。
-5. **Wayland 原生**：GUI 用 winit Wayland 后端 + Slint 软件渲染，不加载 X11 后端；托盘走 SNI。
+5. **跨平台 GUI**：GUI 用 Slint + winit 软件渲染；Linux 选 Wayland 后端（不加载 X11），Windows/macOS 用系统原生窗口；Linux 托盘走 SNI。
 
 ## 路线图
 

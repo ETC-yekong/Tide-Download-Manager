@@ -1,8 +1,9 @@
 //! Tide desktop UI.
 //!
-//! Wayland-only by construction: the crate enables Slint's winit/Wayland
-//! backend and the software renderer only, so the binary has no Qt, X11 or GL
-//! dependency. See `crates/tide-gui/Cargo.toml`.
+//! Cross-platform via Slint's winit backend with the software renderer: on
+//! Linux the Wayland-only backend is used (no Qt/X11/GL dependency); on Windows
+//! and macOS the generic winit backend (Win32 / Cocoa) is selected instead.
+//! See `crates/tide-gui/Cargo.toml`.
 //!
 //! Layout of the program:
 //! * the Slint event loop runs on the main thread (`main`);
@@ -10,9 +11,9 @@
 //! * snapshots cross the boundary through `slint::invoke_from_event_loop`;
 //! * commands cross back through a bounded mpsc channel with `try_send`.
 //!
-//! The failure-details clipboard uses `wl-copy` (wl-clipboard) because Slint 1.8
-//! has no clipboard API of its own; without it the button reports a clear error
-//! instead of panicking.
+//! The failure-details clipboard is written by a tiny platform helper: `wl-copy`
+//! on Linux/Wayland and `clip.exe` on Windows (macOS uses `pbcopy`). The chosen
+//! tool is compiled in per target, so no external crate is needed.
 
 mod model;
 mod worker;
@@ -33,7 +34,7 @@ fn main() {
     let ui = match AppWindow::new() {
         Ok(ui) => ui,
         Err(err) => {
-            eprintln!("tide-gui: 无法创建窗口（需要 Wayland 会话）：{err}");
+            eprintln!("tide-gui: 无法创建窗口（请检查图形会话/显示环境）：{err}");
             std::process::exit(1);
         }
     };

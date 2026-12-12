@@ -14,7 +14,14 @@ path = "src/main.rs"
 tide-ipc = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
+
+# Linux: Wayland-native backend (keeps the small, X11-free build).
+[target.'cfg(target_os = "linux")'.dependencies]
 slint = { version = "1.8", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "renderer-software", "software-renderer-systemfonts"] }
+
+# Windows / macOS: generic winit backend (Win32 / Cocoa, no Wayland).
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+slint = { version = "1.8", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "software-renderer-systemfonts"] }
 
 [build-dependencies]
 slint-build = "1.8"
