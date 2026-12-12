@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=360, initial-scale=1">
+  <title>Tide 下载管理器</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img class="brand-icon" src="icons/icon32.png" alt="" width="24" height="24">
+        <span class="brand-name">Tide</span>
+        <span id="version" class="brand-version"></span>
+      </div>
+      <div id="conn" class="conn conn-idle" title="连接状态">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span id="conn-text">连接中…</span>
+      </div>
+    </header>
+
+    <main class="main">
+      <section id="trouble" class="trouble hidden" aria-live="polite">
+        <div class="trouble-head">
+          <span class="trouble-badge" aria-hidden="true">!</span>
+          <strong id="trouble-title"></strong>
+        </div>
+        <p id="trouble-text" class="trouble-text"></p>
+        <pre id="trouble-cmd" class="cmd hidden"></pre>
+        <div class="trouble-actions">
+          <button id="copy-cmd" class="btn btn-small hidden" type="button">复制命令</button>
+          <button id="retry" class="btn btn-small btn-ghost" type="button">重试连接</button>
+        </div>
+        <p id="trouble-foot" class="hint"></p>
+      </section>
+
+      <div id="error" class="error-banner hidden" role="alert">
+        <span id="error-text"></span>
+        <button id="error-close" class="icon-button" type="button" aria-label="关闭错误提示">×</button>
+      </div>
+
+      <section class="summary" aria-label="概览">
+        <div class="stat">
+          <span class="stat-value" id="stat-speed">0 B/s</span>
+          <span class="stat-label">总速度</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value" id="stat-active">0</span>
+          <span class="stat-label">进行中</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value" id="stat-done">0</span>
+          <span class="stat-label">已完成</span>
+        </div>
+      </section>
+
+      <div class="add-bar">
+        <span class="add-bar-label">下载到 Tide 的新任务</span>
+        <button id="add-btn" class="btn btn-add" type="button" aria-label="添加下载">＋</button>
+      </div>
+
+      <section class="jobs-section" aria-label="下载任务">
+        <div class="section-head">
+          <h2 class="section-title">下载任务</h2>
+          <button id="refresh" class="link-button" type="button">刷新</button>
+        </div>
+        <ul id="job-list" class="job-list"></ul>
+        <p id="job-empty" class="empty">暂无任务。把链接粘贴到上方，或用右键菜单交给 Tide。</p>
+      </section>
+
+      <details class="settings">
+        <summary class="settings-summary">设置</summary>
+        <div class="settings-body">
+          <div class="settings-group">
+            <h3 class="settings-group-title">捕获</h3>
+            <label class="row row-check">
+              <input id="auto-capture" type="checkbox">
+              <span>自动接管浏览器下载</span>
+            </label>
+            <label class="row">
+              <span>最小文件大小</span>
+              <span class="row-input">
+                <input id="min-size" type="number" min="0" max="1048576" step="0.5" inputmode="decimal">
+                MB
+              </span>
+            </label>
+          </div>
+          <div class="settings-group">
+            <h3 class="settings-group-title">下载</h3>
+            <label class="row">
+              <span>新建任务连接数</span>
+              <select id="connections" class="row-select">
+                <option value="4">4</option>
+                <option value="8">8</option>
+                <option value="12">12</option>
+                <option value="16">16</option>
+                <option value="20">20</option>
+                <option value="24">24</option>
+                <option value="28">28</option>
+                <option value="32">32</option>
+              </select>
+            </label>
+            <label class="row">
+              <span>全局限速</span>
+              <span class="row-input">
+                <input id="speed-limit" class="native-setting" type="number" min="0" step="10" inputmode="numeric" disabled>
+                KB/s
+              </span>
+            </label>
+          </div>
+          <div class="settings-group">
+            <h3 class="settings-group-title">保存位置</h3>
+            <div class="row">
+              <span>下载目录</span>
+              <div class="row-actions">
+                <button id="dir-edit" class="btn btn-mini native-setting" type="button" disabled>修改</button>
+              </div>
+            </div>
+            <p id="download-dir" class="hint mono">—</p>
+          </div>
+          <div class="settings-group">
+            <h3 class="settings-group-title">行为</h3>
+            <label class="row row-check">
+              <input id="auto-resume" class="native-setting" type="checkbox" disabled>
+              <span>中断后自动继续</span>
+            </label>
+            <label class="row row-check">
+              <input id="notify-on-complete" class="native-setting" type="checkbox" disabled>
+              <span>完成时通知</span>
+            </label>
+          </div>
+          <div class="settings-group">
+            <h3 class="settings-group-title">外观</h3>
+            <div class="row">
+              <span>主题</span>
+              <span class="seg" id="theme-seg" role="group" aria-label="主题">
+                <button type="button" data-theme="system">跟随系统</button>
+                <button type="button" data-theme="light">浅色</button>
+                <button type="button" data-theme="dark">深色</button>
+              </span>
+            </div>
+          </div>
+          <p class="hint">捕获与外观设置保存在浏览器本地；连接数、限速、保存位置与行为设置写入 tide 守护进程。</p>
+        </div>
+      </details>
+
+      <footer class="footer">
+        <button id="open" class="btn btn-secondary" type="button">打开 Tide</button>
+        <span id="host-meta" class="footer-meta"></span>
+      </footer>
+    </main>
+
+    <div id="add-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="添加下载">
+      <div class="modal-card">
+        <h3 class="modal-title">添加下载</h3>
+        <input id="add-url" class="modal-input" type="url" inputmode="url"
+               placeholder="粘贴 HTTP(S) 下载链接…" spellcheck="false" aria-label="下载链接">
+        <div class="modal-actions">
+          <button id="add-cancel" class="btn btn-ghost" type="button">取消</button>
+          <button id="add-submit" class="btn btn-primary" type="button">添加</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

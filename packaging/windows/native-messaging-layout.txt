@@ -1,0 +1,29 @@
+# Tide Native-Messaging Host registration constants.
+# Kept in one place so the .iss and install.ps1 cannot drift apart.
+#
+#   host name        com.tide.dm
+#   manifest layout  %LOCALAPPDATA%\Tide\native-messaging\com.tide.dm.<browser>.json
+#   registry (Chrome, Chromium, Edge, Brave):
+#       HKCU\Software\<vendor>\<Browser>\NativeMessagingHosts\com.tide.dm
+#       (Default) = absolute path of the manifest
+#   registry (Firefox):
+#       HKCU\Software\Mozilla\NativeMessagingHosts\com.tide.dm
+#       (Default) = absolute path of the manifest
+#
+# This file is documentation for humans and a single source of truth for the
+# two installers; neither script parses it.
+
+.host-name        = "com.tide.dm"
+.manifest-subdir  = "native-messaging"
+
+registry-keys:
+  chrome  = HKCU\Software\Google\Chrome\NativeMessagingHosts\com.tide.dm
+  chromium= HKCU\Software\Chromium\NativeMessagingHosts\com.tide.dm
+  edge    = HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.tide.dm
+  brave   = HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.tide.dm
+  firefox = HKCU\Software\Mozilla\NativeMessagingHosts\com.tide.dm
+
+install-dir       = %LOCALAPPDATA%\Programs\Tide
+user-data         = %LOCALAPPDATA%\Tide            (daemon state, never removed by uninstall)
+user-config       = %APPDATA%\Tide                 (settings.json)
+autostart         = HKCU\Software\Microsoft\Windows\CurrentVersion\Run / Tide

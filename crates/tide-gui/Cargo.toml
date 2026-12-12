@@ -1,0 +1,20 @@
+[package]
+name = "tide-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Tide desktop UI (Wayland-native)"
+
+[[bin]]
+name = "tide-gui"
+path = "src/main.rs"
+
+[dependencies]
+tide-ipc = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+slint = { version = "1.8", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "renderer-software", "software-renderer-systemfonts"] }
+
+[build-dependencies]
+slint-build = "1.8"

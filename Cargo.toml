@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tide-ipc",
+    "crates/tide-core",
+    "crates/tided",
+    "crates/tide-cli",
+    "crates/tide-host",
+    "crates/tide-gui",
+]
+
+[workspace.package]
+version = "0.4.0-dev"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tokio = { version = "1.40", features = [
+    "rt",
+    "rt-multi-thread",
+    "net",
+    "io-util",
+    "io-std",
+    "sync",
+    "time",
+    "macros",
+    "signal",
+    "process",
+    "fs",
+] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "stream",
+    "charset",
+] }
+futures-util = "0.3"
+bytes = "1"
+url = "2"
+clap = { version = "4", features = ["derive", "string", "env"] }
+anyhow = "1"
+
+tide-ipc = { path = "crates/tide-ipc" }
+tide-core = { path = "crates/tide-core" }
+
+# Small binary size: one codegen unit, fat LTO, no symbols, abort on panic.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
+incremental = false
+
+# Slightly faster dev builds for the engine tests.
+[profile.dev]
+opt-level = 1
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2

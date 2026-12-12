@@ -1,0 +1,1340 @@
+// Tide Download Manager — Wayland-native desktop UI.
+//
+// The window is intentionally plain: a header with the daemon state and an
+// "+" button that opens the add dialog, a scrollable job list, a one-line
+// notice strip and a footer with "settings" and "open download dir".
+// Everything is drawn with primitives; the only widgets imported are
+// LineEdit, SpinBox, CheckBox and ListView.
+//
+// Theme: three modes — follow system / light / dark. The widget palette
+// (Palette.color-scheme) follows the selected mode; the hand-drawn colors
+// come from the AppTheme global below, which is driven by AppTheme.dark.
+
+import { CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, SpinBox } from "std-widgets.slint";
+
+export struct JobRow {
+    id: string,
+    filename: string,
+    dir: string,
+    dest: string,
+    status-kind: int,      // 0 queued, 1 connecting, 2 downloading, 3 paused, 4 completed, 5 failed, 6 cancelled
+    status-text: string,
+    progress: float,       // 0.0 ..= 1.0
+    percent-text: string,
+    size-text: string,
+    speed-text: string,
+    eta-text: string,
+    connections-text: string,
+    error-text: string,
+    copy-text: string,
+    has-error: bool,
+    can-pause: bool,
+    can-resume: bool,
+    can-cancel: bool,
+    can-retry: bool,
+}
+
+// Theme palette. `dark` is driven by AppWindow (system scheme when following
+// the system, otherwise the explicit mode). All colors below are the only
+// color constants of this file.
+global AppTheme {
+    in-out property <bool> dark: false;
+    // Accent (theme) colour selection. `accent` below is derived from this
+    // index plus `dark`, so both modes keep a readable variant of each hue.
+    in-out property <int> accent-idx: 0;
+
+    public pure function accent-for(dark: bool, idx: int) -> color {
+        if idx == 1 { return dark ? #6366f1 : #4f46e5; } // indigo
+        if idx == 2 { return dark ? #a855f7 : #9333ea; } // purple
+        if idx == 3 { return dark ? #ec4899 : #db2777; } // pink
+        if idx == 4 { return dark ? #14b8a6 : #0d9488; } // teal
+        if idx == 5 { return dark ? #22c55e : #16a34a; } // green
+        if idx == 6 { return dark ? #f97316 : #ea580c; } // orange
+        if idx == 7 { return dark ? #ef4444 : #dc2626; } // red
+        return dark ? #3b82f6 : #2563eb; // blue (default)
+    }
+
+    out property <color> bg-page: dark ? #16181d : #f4f6fb;
+    out property <color> bg-surface: dark ? #20242b : #ffffff;
+    out property <color> bg-control: dark ? #2a303a : #eef1f6;
+    out property <color> bg-control-hover: dark ? #343b47 : #e1e6ee;
+    out property <color> bg-track: dark ? #2e3540 : #e8ecf3;
+    out property <color> bg-notice: dark ? #1c2026 : #f8fafc;
+    out property <color> bg-notice-error: dark ? #3c1f1f : #fef2f2;
+    out property <color> bg-danger: dark ? #46201f : #fee2e2;
+    out property <color> bg-disabled: dark ? #242932 : #f3f4f6;
+    out property <color> bg-tooltip: dark ? #000000 : #111827;
+    out property <color> bg-overlay: #00000099;
+
+    out property <color> fg-strong: dark ? #e6e9ef : #1f2430;
+    out property <color> fg-muted: dark ? #a3abb8 : #6b7280;
+    out property <color> fg-weak: dark ? #757d8a : #9ca3af;
+    out property <color> fg-on-accent: #ffffff;
+    out property <color> fg-danger: dark ? #f87171 : #b91c1c;
+    out property <color> fg-warn: dark ? #fbbf24 : #92400e;
+
+    out property <color> border: dark ? #2e3540 : #e6e9ef;
+    out property <color> border-danger: dark ? #7f1d1d : #fecaca;
+    out property <color> accent: accent-for(dark, accent-idx);
+    out property <color> ok: dark ? #22c55e : #16a34a;
+    out property <color> err: dark ? #ef4444 : #dc2626;
+    out property <color> warn: #f59e0b;
+}
+
+component SmallButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> base: AppTheme.bg-control;
+    in property <color> foreground: AppTheme.fg-strong;
+    in property <length> font-size: 12px;
+
+    callback pressed();
+    callback shift-pressed(bool);
+    callback hover-changed(bool);
+
+    width: label-text.preferred-width + 20px;
+    height: 26px;
+    border-radius: 6px;
+    background: !enabled ? AppTheme.bg-disabled : (ta.pressed ? base.darker(0.16) : (ta.has-hover ? base.darker(0.08) : base));
+
+    label-text := Text {
+        text: label;
+        color: enabled ? foreground : AppTheme.fg-weak;
+        font-size: root.font-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+        overflow: elide;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                root.shift-pressed(event.modifiers.shift);
+            }
+        }
+        changed has-hover => { root.hover-changed(ta.has-hover); }
+    }
+}
+
+// Theme choice button: highlighted when selected, normal otherwise.
+// `base`/`foreground` come from SmallButton's in-properties, so rebind them.
+component ThemeButton inherits SmallButton {
+    in property <bool> selected: false;
+    base: selected ? AppTheme.accent : AppTheme.bg-control;
+    foreground: selected ? AppTheme.fg-on-accent : AppTheme.fg-strong;
+}
+
+// A round colour swatch used to pick the accent (theme) colour. The selected
+// swatch gets a contrasting border ring.
+component ColorSwatch inherits Rectangle {
+    in property <color> swatch-color: AppTheme.accent;
+    in property <bool> selected: false;
+
+    callback clicked();
+
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: swatch-color;
+    border-width: 2px;
+    border-color: selected ? AppTheme.fg-strong : AppTheme.border;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component JobCard inherits Rectangle {
+    in property <JobRow> job;
+
+    callback pause-clicked();
+    callback resume-clicked();
+    callback cancel-clicked();
+    callback retry-clicked();
+    callback remove-clicked(bool);
+    callback copy-error-clicked(string);
+    callback open-file-clicked();
+    callback open-location-clicked();
+    callback delete-hover(bool);
+
+    width: 100%;
+    height: 96px;
+    background: transparent;
+
+    card := Rectangle {
+        x: 8px;
+        y: 4px;
+        width: parent.width - 16px;
+        height: 88px;
+        background: AppTheme.bg-surface;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: job.has-error ? AppTheme.border-danger : AppTheme.border;
+
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 10px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 8px;
+                    Text {
+                        text: job.filename;
+                        color: AppTheme.fg-strong;
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: job.percent-text;
+                        color: job.status-kind == 5 ? AppTheme.err : (job.status-kind == 4 ? AppTheme.ok : AppTheme.accent);
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        width: 58px;
+                    }
+                }
+
+                Text {
+                    text: job.dir;
+                    color: AppTheme.fg-muted;
+                    font-size: 11px;
+                    height: 15px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                // Progress bar: anchored at x: 0 and grows with width, so it
+                // always fills from the left edge towards the right.
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: AppTheme.bg-track;
+
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * job.progress;
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: job.status-kind == 5 ? AppTheme.err : (job.status-kind == 4 ? AppTheme.ok : (job.status-kind == 3 ? AppTheme.warn : AppTheme.accent));
+                    }
+                }
+
+                HorizontalLayout {
+                    height: 17px;
+                    spacing: 10px;
+
+                    Text {
+                        text: job.status-text;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        color: job.status-kind == 5 ? AppTheme.err : (job.status-kind == 4 ? AppTheme.ok : (job.status-kind == 3 ? AppTheme.fg-warn : (job.status-kind == 0 ? AppTheme.fg-muted : AppTheme.accent)));
+                    }
+                    Text {
+                        text: job.size-text;
+                        font-size: 11px;
+                        color: AppTheme.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    if job.has-error: Text {
+                        text: job.error-text;
+                        font-size: 11px;
+                        color: AppTheme.err;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if !job.has-error: Text {
+                        text: job.speed-text;
+                        font-size: 11px;
+                        color: AppTheme.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    if !job.has-error: Text {
+                        text: job.eta-text;
+                        font-size: 11px;
+                        color: AppTheme.fg-muted;
+                        vertical-alignment: center;
+                    }
+                    if !job.has-error: Rectangle { horizontal-stretch: 1; }
+                    if !job.has-error: Text {
+                        text: job.connections-text;
+                        font-size: 11px;
+                        color: AppTheme.fg-weak;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    if job.can-pause: SmallButton {
+                        label: "暂停";
+                        pressed => { root.pause-clicked(); }
+                    }
+                    if job.can-resume: SmallButton {
+                        label: "继续";
+                        pressed => { root.resume-clicked(); }
+                    }
+                    if job.can-cancel: SmallButton {
+                        label: "取消";
+                        pressed => { root.cancel-clicked(); }
+                    }
+                    if job.can-retry: SmallButton {
+                        label: "重试";
+                        pressed => { root.retry-clicked(); }
+                    }
+                    if job.status-kind == 4: SmallButton {
+                        label: "打开文件";
+                        pressed => { root.open-file-clicked(); }
+                    }
+                    if job.status-kind == 4: SmallButton {
+                        label: "打开位置";
+                        pressed => { root.open-location-clicked(); }
+                    }
+                    SmallButton {
+                        label: "删除";
+                        base: AppTheme.bg-danger;
+                        foreground: AppTheme.fg-danger;
+                        shift-pressed(shift) => { root.remove-clicked(shift); }
+                        hover-changed(hovering) => { root.delete-hover(hovering); }
+                    }
+                }
+
+                if job.has-error: Rectangle {
+                    height: 16px;
+                    background: transparent;
+                    Text {
+                        text: "复制失败信息";
+                        color: AppTheme.accent;
+                        font-size: 11px;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.copy-error-clicked(job.copy-text); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Modal dialog for adding a download URL, opened by the "+" button.
+component AddDialog inherits Rectangle {
+    in-out property <bool> open: false;
+    in-out property <string> url;
+
+    callback add(string);
+    callback cancel();
+
+    width: 100%;
+    height: 100%;
+    visible: open;
+    background: AppTheme.bg-overlay;
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.cancel(); }
+    }
+
+    card := Rectangle {
+        x: (parent.width - 480px) / 2;
+        y: (parent.height - 212px) / 2;
+        width: 480px;
+        height: 212px;
+        background: AppTheme.bg-surface;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: AppTheme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            Text {
+                text: "添加下载链接";
+                color: AppTheme.fg-strong;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            add-input := LineEdit {
+                height: 36px;
+                font-size: 13px;
+                placeholder-text: "粘贴或输入下载链接（http/https）…";
+                text <=> root.url;
+                accepted(text) => {
+                    if (text != "") {
+                        root.add(text);
+                    }
+                }
+            }
+            Text {
+                text: "按 Enter 或点击「下载」开始，默认启用多线程";
+                color: AppTheme.fg-weak;
+                font-size: 11px;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                SmallButton {
+                    label: "取消";
+                    width: 76px;
+                    height: 32px;
+                    pressed => { root.cancel(); }
+                }
+                SmallButton {
+                    label: "下载";
+                    base: AppTheme.accent;
+                    foreground: AppTheme.fg-on-accent;
+                    width: 84px;
+                    height: 32px;
+                    enabled: root.url != "";
+                    pressed => {
+                        if (root.url != "") {
+                            root.add(root.url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Confirmation dialog shown before a job is removed from the list. Lets the
+// user choose whether to also delete the downloaded file from disk.
+component RemoveConfirmDialog inherits Rectangle {
+    in-out property <bool> open: false;
+    in property <string> filename: "";
+
+    callback cancel();
+    callback confirm(bool);
+
+    width: 100%;
+    height: 100%;
+    visible: open;
+    background: AppTheme.bg-overlay;
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.cancel(); }
+    }
+
+    card := Rectangle {
+        x: (parent.width - 400px) / 2;
+        y: (parent.height - 176px) / 2;
+        width: 400px;
+        height: 176px;
+        background: AppTheme.bg-surface;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: AppTheme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            Text {
+                text: "删除下载任务";
+                color: AppTheme.fg-strong;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            Text {
+                text: "任务 \"" + root.filename + "\" 将从列表移除。是否同时删除已下载的源文件？";
+                color: AppTheme.fg-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                SmallButton {
+                    label: "取消";
+                    width: 76px;
+                    height: 32px;
+                    pressed => { root.cancel(); }
+                }
+                SmallButton {
+                    label: "仅删除任务";
+                    width: 100px;
+                    height: 32px;
+                    pressed => { root.confirm(false); }
+                }
+                SmallButton {
+                    label: "删除任务和文件";
+                    base: AppTheme.bg-danger;
+                    foreground: AppTheme.fg-danger;
+                    width: 124px;
+                    height: 32px;
+                    pressed => { root.confirm(true); }
+                }
+            }
+        }
+    }
+}
+
+// Settings panel, opened from the footer. Settings are grouped by category:
+// download (threads/limit), save location, behaviour, appearance (theme).
+component SettingsPanel inherits Rectangle {
+    in property <bool> open: false;
+    in property <int> phase: 0;
+    in-out property <int> connections: 8;
+    in property <int> connection-preset-index: 1;
+    in-out property <int> max-jobs: 3;
+    in-out property <string> speed-limit-text: "0";
+    in property <string> download-dir: "";
+    in-out property <string> download-dir-draft: "";
+    in-out property <bool> auto-resume: true;
+    in-out property <bool> notify-on-complete: true;
+    in-out property <bool> categorize-by-type: false;
+    in-out property <int> theme-mode: 0;
+    in property <int> accent-idx: 0;
+    in property <string> version-text: "";
+
+    callback close();
+    callback connections-changed(int);
+    callback max-jobs-changed(int);
+    callback speed-limit-changed(string);
+    callback download-dir-save(string);
+    callback auto-resume-changed(bool);
+    callback notify-changed(bool);
+    callback categorize-changed(bool);
+    callback theme-changed(int);
+    callback accent-changed(int);
+    callback open-download-dir();
+
+    width: 100%;
+    height: 100%;
+    visible: open;
+    background: AppTheme.bg-overlay;
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.close(); }
+    }
+
+    card := Rectangle {
+        x: (parent.width - 560px) / 2;
+        y: (parent.height - 640px) / 2;
+        width: 560px;
+        height: 640px;
+        background: AppTheme.bg-surface;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: AppTheme.border;
+
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                padding-bottom: 18px;
+                spacing: 6px;
+
+            HorizontalLayout {
+                height: 30px;
+                Text {
+                    text: "设置";
+                    color: AppTheme.fg-strong;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                SmallButton {
+                    label: "×";
+                    width: 26px;
+                    height: 26px;
+                    font-size: 16px;
+                    pressed => { root.close(); }
+                }
+            }
+
+            // ---- 下载 ----
+            Text {
+                text: "下载";
+                color: AppTheme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                height: 18px;
+            }
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                Text {
+                    text: "并发任务数";
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 120px;
+                }
+                SpinBox {
+                    width: 78px;
+                    height: 30px;
+                    minimum: 1;
+                    maximum: 16;
+                    enabled: root.phase == 1;
+                    value <=> root.max-jobs;
+                    edited(value) => { root.max-jobs-changed(value); }
+                }
+                Text {
+                    text: "同时下载的任务数";
+                    color: AppTheme.fg-weak;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                Text {
+                    text: "单任务连接数";
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 120px;
+                }
+                ComboBox {
+                    width: 92px;
+                    height: 30px;
+                    enabled: root.phase == 1;
+                    model: ["4", "8", "12", "16", "20", "24", "28", "32"];
+                    current-index: root.connection-preset-index;
+                    selected(value) => {
+                        root.connections-changed(value.to-float());
+                    }
+                }
+                Text {
+                    text: "每个任务使用的连接数（4–32，步长 4）";
+                    color: AppTheme.fg-weak;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                Text {
+                    text: "全局限速";
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 120px;
+                }
+                LineEdit {
+                    width: 64px;
+                    height: 30px;
+                    font-size: 12px;
+                    enabled: root.phase == 1;
+                    text <=> root.speed-limit-text;
+                    edited(text) => { root.speed-limit-changed(text); }
+                }
+                Text {
+                    text: "KB/s（0 = 不限速）";
+                    color: AppTheme.fg-weak;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle { height: 6px; }
+
+            // ---- 保存位置 ----
+            Text {
+                text: "保存位置";
+                color: AppTheme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                height: 18px;
+            }
+            HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 30px;
+                    font-size: 12px;
+                    placeholder-text: "下载目录（绝对路径）";
+                    text <=> root.download-dir-draft;
+                }
+                SmallButton {
+                    label: "保存";
+                    width: 56px;
+                    height: 30px;
+                    enabled: root.download-dir-draft != "" && root.download-dir-draft != root.download-dir;
+                    pressed => { root.download-dir-save(root.download-dir-draft); }
+                }
+                SmallButton {
+                    label: "打开";
+                    width: 56px;
+                    height: 30px;
+                    pressed => { root.open-download-dir(); }
+                }
+            }
+
+            Rectangle { height: 6px; }
+
+            // ---- 行为 ----
+            Text {
+                text: "行为";
+                color: AppTheme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                height: 18px;
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                CheckBox {
+                    text: "启动时自动继续未完成任务";
+                    enabled: root.phase == 1;
+                    checked <=> root.auto-resume;
+                    toggled() => { root.auto-resume-changed(root.auto-resume); }
+                }
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                CheckBox {
+                    text: "按文件类型分类存储（视频/音频/图片/文档/压缩包/程序）";
+                    enabled: root.phase == 1;
+                    checked <=> root.categorize-by-type;
+                    toggled() => { root.categorize-changed(root.categorize-by-type); }
+                }
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                CheckBox {
+                    text: "下载完成后发送桌面通知";
+                    enabled: root.phase == 1;
+                    checked <=> root.notify-on-complete;
+                    toggled() => { root.notify-changed(root.notify-on-complete); }
+                }
+            }
+
+            Rectangle { height: 6px; }
+
+            // ---- 外观 ----
+            Text {
+                text: "外观";
+                color: AppTheme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                height: 18px;
+            }
+            HorizontalLayout {
+                height: 30px;
+                spacing: 8px;
+                ThemeButton {
+                    label: "跟随系统";
+                    width: 92px;
+                    height: 30px;
+                    selected: root.theme-mode == 0;
+                    pressed => { root.theme-changed(0); }
+                }
+                ThemeButton {
+                    label: "浅色";
+                    width: 76px;
+                    height: 30px;
+                    selected: root.theme-mode == 1;
+                    pressed => { root.theme-changed(1); }
+                }
+                ThemeButton {
+                    label: "深色";
+                    width: 76px;
+                    height: 30px;
+                    selected: root.theme-mode == 2;
+                    pressed => { root.theme-changed(2); }
+                }
+            }
+            HorizontalLayout {
+                height: 26px;
+                spacing: 8px;
+                Text {
+                    text: "主题色";
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 80px;
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 0);
+                    selected: root.accent-idx == 0;
+                    clicked => { root.accent-changed(0); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 1);
+                    selected: root.accent-idx == 1;
+                    clicked => { root.accent-changed(1); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 2);
+                    selected: root.accent-idx == 2;
+                    clicked => { root.accent-changed(2); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 3);
+                    selected: root.accent-idx == 3;
+                    clicked => { root.accent-changed(3); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 4);
+                    selected: root.accent-idx == 4;
+                    clicked => { root.accent-changed(4); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 5);
+                    selected: root.accent-idx == 5;
+                    clicked => { root.accent-changed(5); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 6);
+                    selected: root.accent-idx == 6;
+                    clicked => { root.accent-changed(6); }
+                }
+                ColorSwatch {
+                    swatch-color: AppTheme.accent-for(AppTheme.dark, 7);
+                    selected: root.accent-idx == 7;
+                    clicked => { root.accent-changed(7); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            Rectangle { height: 6px; }
+
+            // ---- 关于 ----
+            Text {
+                text: "关于";
+                color: AppTheme.accent;
+                font-size: 12px;
+                font-weight: 600;
+                height: 18px;
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                Text {
+                    text: "Tide Download Manager";
+                    color: AppTheme.fg-strong;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "版本 " + root.version-text;
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Tide Download Manager";
+    preferred-width: 760px;
+    preferred-height: 560px;
+    min-width: 640px;
+    min-height: 460px;
+    background: AppTheme.bg-page;
+    default-font-family: "Noto Sans CJK SC";
+    default-font-size: 13px;
+
+    // phase: 0 connecting, 1 connected, 2 offline
+    in-out property <int> phase: 0;
+    in-out property <int> filter: 0;  // 0 全部, 1 进行中, 2 已完成, 3 已取消
+    in-out property <string> version-text: "";
+    in-out property <string> speed-text: "↓ 0 B/s";
+    in-out property <string> active-text: "活动 0 / 共 0";
+    in-out property <[JobRow]> jobs: [];
+    in-out property <string> notice: "";
+    in-out property <bool> notice-error: false;
+    in-out property <string> url-text: "";
+    in-out property <int> connections: 8;
+    in-out property <int> connection-preset-index: 1;
+    in-out property <int> max-jobs: 3;
+    in-out property <string> speed-limit-text: "0";
+    in-out property <string> download-dir: "";
+    in-out property <string> download-dir-draft: "";
+    in-out property <bool> auto-resume: true;
+    in-out property <bool> notify-on-complete: true;
+    in-out property <bool> categorize-by-type: false;
+    in-out property <int> theme-mode: 0;  // 0 follow system, 1 light, 2 dark
+    in-out property <int> accent-idx: 0;
+    in-out property <bool> add-dialog-open: false;
+    in-out property <bool> settings-open: false;
+    in-out property <bool> remove-confirm-open: false;
+    in-out property <string> remove-confirm-id: "";
+    in-out property <string> remove-confirm-filename: "";
+    in-out property <bool> tooltip-visible: false;
+    in-out property <string> tooltip-text: "删除任务时可选择是否同时删除已下载的文件";
+
+    // System color scheme is polled from the Rust side. Used only in "follow
+    // system" mode to drive the hand-drawn palette.
+    in-out property <bool> system-dark: false;
+    // Whether the hand-drawn palette should use its dark set.
+    property <bool> theme-dark: theme-mode == 2 || (theme-mode == 0 && system-dark);
+
+    callback add-requested(string);
+    callback pause-requested(string);
+    callback resume-requested(string);
+    callback cancel-requested(string);
+    callback retry-requested(string);
+    callback remove-requested(string, bool);
+    callback retry-connect-requested();
+    callback open-dir-requested();
+    callback open-file-requested(string);
+    callback open-location-requested(string);
+    callback connections-changed(int);
+    callback max-jobs-changed(int);
+    callback speed-limit-changed(string);
+    callback download-dir-changed(string);
+    callback auto-resume-changed(bool);
+    callback notify-changed(bool);
+    callback categorize-changed(bool);
+    callback theme-changed(int);
+    callback accent-changed(int);
+    callback copy-error-requested(string);
+
+    function apply-widget-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : (root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown);
+    }
+
+    init => {
+        AppTheme.dark = root.theme-dark;
+        AppTheme.accent-idx = root.accent-idx;
+        root.apply-widget-theme();
+    }
+
+    changed theme-mode => { root.apply-widget-theme(); }
+    changed theme-dark => { AppTheme.dark = root.theme-dark; }
+    changed accent-idx => { AppTheme.accent-idx = root.accent-idx; }
+
+    // ---- header (title row + filter tabs share one surface) -------------
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 72px;
+        background: AppTheme.bg-surface;
+        border-width: 1px;
+        border-color: AppTheme.border;
+
+        VerticalLayout {
+            x: 16px;
+            y: 6px;
+            width: root.width - 32px;
+            height: 60px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+
+                Text {
+                    text: "Tide Download Manager";
+                    color: AppTheme.fg-strong;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 10px;
+                    background: transparent;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        y: (parent.height - 10px) / 2;
+                        border-radius: 5px;
+                        background: root.phase == 1 ? AppTheme.ok : (root.phase == 0 ? AppTheme.warn : AppTheme.err);
+                    }
+                }
+
+                Text {
+                    text: root.phase == 1 ? "daemon 已连接" : (root.phase == 0 ? "正在连接 daemon…" : "daemon 未运行");
+                    color: root.phase == 1 ? AppTheme.fg-strong : (root.phase == 2 ? AppTheme.fg-danger : AppTheme.fg-warn);
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.phase == 1 && root.version-text != "": Text {
+                    text: root.version-text;
+                    color: AppTheme.fg-weak;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    text: root.speed-text;
+                    color: AppTheme.fg-strong;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.active-text;
+                    color: AppTheme.fg-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                if root.phase == 2: SmallButton {
+                    label: "重试连接";
+                    height: 24px;
+                    pressed => { root.retry-connect-requested(); }
+                }
+                SmallButton {
+                    label: "＋";
+                    base: AppTheme.accent;
+                    foreground: AppTheme.fg-on-accent;
+                    width: 32px;
+                    height: 24px;
+                    enabled: root.phase == 1;
+                    pressed => { root.add-dialog-open = true; }
+                }
+            }
+
+            // filter tabs — pinned to the very bottom of the header
+            HorizontalLayout {
+                height: 30px;
+                spacing: 8px;
+
+                ThemeButton {
+                    label: "全部";
+                    selected: root.filter == 0;
+                    width: 66px;
+                    height: 26px;
+                    pressed => { root.filter = 0; }
+                }
+                ThemeButton {
+                    label: "进行中";
+                    selected: root.filter == 1;
+                    width: 76px;
+                    height: 26px;
+                    pressed => { root.filter = 1; }
+                }
+                ThemeButton {
+                    label: "已完成";
+                    selected: root.filter == 2;
+                    width: 76px;
+                    height: 26px;
+                    pressed => { root.filter = 2; }
+                }
+                ThemeButton {
+                    label: "已取消";
+                    selected: root.filter == 3;
+                    width: 76px;
+                    height: 26px;
+                    pressed => { root.filter = 3; }
+                }
+            }
+        }
+    }
+
+    // ---- job list -------------------------------------------------------
+    Rectangle {
+        x: 0;
+        y: 72px;
+        width: root.width;
+        height: root.height - 72px - 64px;
+        background: AppTheme.bg-page;
+
+        ListView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            for job in root.jobs : JobCard {
+                visible: root.filter == 0
+                    || (root.filter == 1 && (job.status-kind == 0 || job.status-kind == 1 || job.status-kind == 2 || job.status-kind == 3))
+                    || (root.filter == 2 && job.status-kind == 4)
+                    || (root.filter == 3 && job.status-kind == 6);
+                job: job;
+                pause-clicked => { root.pause-requested(job.id); }
+                resume-clicked => { root.resume-requested(job.id); }
+                cancel-clicked => { root.cancel-requested(job.id); }
+                retry-clicked => { root.retry-requested(job.id); }
+                remove-clicked(delete-files) => {
+                    root.remove-confirm-id = job.id;
+                    root.remove-confirm-filename = job.filename;
+                    root.remove-confirm-open = true;
+                }
+                copy-error-clicked(text) => { root.copy-error-requested(text); }
+                open-file-clicked => { root.open-file-requested(job.dest); }
+                open-location-clicked => { root.open-location-requested(job.dir); }
+                delete-hover(hovering) => { root.tooltip-visible = hovering; }
+            }
+        }
+
+        // Empty state (connected, nothing queued).
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            visible: root.phase == 1 && root.jobs.length == 0;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "暂无下载任务，可从命令行添加";
+                    color: AppTheme.fg-muted;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "也可以点击右上角「＋」添加链接";
+                    color: AppTheme.fg-weak;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // Still looking for the daemon.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            visible: root.phase == 0 && root.jobs.length == 0;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "正在连接 daemon…";
+                    color: AppTheme.fg-muted;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // Offline.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            visible: root.phase == 2 && root.jobs.length == 0;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                Text {
+                    text: "daemon 未运行";
+                    color: AppTheme.fg-danger;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "启动 tided 或点击下方按钮重试连接";
+                    color: AppTheme.fg-muted;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    SmallButton {
+                        label: "重试连接";
+                        width: 100px;
+                        height: 30px;
+                        pressed => { root.retry-connect-requested(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- notice strip ---------------------------------------------------
+    Rectangle {
+        x: 0;
+        y: root.height - 64px;
+        width: root.width;
+        height: 18px;
+        background: root.notice-error ? AppTheme.bg-notice-error : AppTheme.bg-notice;
+
+        Text {
+            x: 16px;
+            width: root.width - 32px;
+            height: parent.height;
+            text: root.notice != "" ? root.notice : (root.download-dir != "" ? "保存到：" + root.download-dir : "");
+            color: root.notice-error ? AppTheme.fg-danger : AppTheme.fg-muted;
+            font-size: 10px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // ---- footer ---------------------------------------------------------
+    Rectangle {
+        x: 0;
+        y: root.height - 46px;
+        width: root.width;
+        height: 46px;
+        background: AppTheme.bg-surface;
+        border-width: 1px;
+        border-color: AppTheme.border;
+
+        HorizontalLayout {
+            x: 16px;
+            y: 7px;
+            width: root.width - 32px;
+            height: 30px;
+            spacing: 8px;
+
+            Rectangle { horizontal-stretch: 1; }
+
+            SmallButton {
+                label: "打开下载目录";
+                width: 116px;
+                height: 30px;
+                pressed => { root.open-dir-requested(); }
+            }
+            SmallButton {
+                label: "设置";
+                base: AppTheme.accent;
+                foreground: AppTheme.fg-on-accent;
+                width: 76px;
+                height: 30px;
+                pressed => {
+                    root.download-dir-draft = root.download-dir;
+                    root.settings-open = true;
+                }
+            }
+        }
+    }
+
+    // ---- hover tooltip --------------------------------------------------
+    Rectangle {
+        visible: root.tooltip-visible;
+        x: (root.width - self.width) * 0.5;
+        y: root.height - 110px;
+        width: tooltip-label.preferred-width + 24px;
+        height: 28px;
+        border-radius: 6px;
+        background: AppTheme.bg-tooltip;
+
+        tooltip-label := Text {
+            text: root.tooltip-text;
+            color: AppTheme.fg-on-accent;
+            font-size: 11px;
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // ---- add dialog -----------------------------------------------------
+    AddDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        open: root.add-dialog-open;
+        url <=> root.url-text;
+        add(url) => {
+            if (url != "") {
+                root.add-requested(url);
+                root.url-text = "";
+            }
+            root.add-dialog-open = false;
+        }
+        cancel() => { root.add-dialog-open = false; }
+    }
+
+    // ---- settings panel -------------------------------------------------
+    SettingsPanel {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        open: root.settings-open;
+        phase: root.phase;
+        connections: root.connections;
+        connection-preset-index: root.connection-preset-index;
+        max-jobs: root.max-jobs;
+        speed-limit-text: root.speed-limit-text;
+        download-dir: root.download-dir;
+        download-dir-draft <=> root.download-dir-draft;
+        auto-resume: root.auto-resume;
+        notify-on-complete: root.notify-on-complete;
+        categorize-by-type: root.categorize-by-type;
+        theme-mode: root.theme-mode;
+        accent-idx: root.accent-idx;
+        version-text: root.version-text;
+
+        close() => { root.settings-open = false; }
+        connections-changed(value) => { root.connections-changed(value); }
+        max-jobs-changed(value) => { root.max-jobs-changed(value); }
+        speed-limit-changed(text) => { root.speed-limit-changed(text); }
+        download-dir-save(dir) => { root.download-dir-changed(dir); }
+        auto-resume-changed(value) => { root.auto-resume-changed(value); }
+        notify-changed(value) => { root.notify-changed(value); }
+        categorize-changed(value) => { root.categorize-changed(value); }
+        theme-changed(mode) => { root.theme-mode = mode; root.theme-changed(mode); }
+        accent-changed(idx) => { root.accent-idx = idx; root.accent-changed(idx); }
+        open-download-dir() => { root.open-dir-requested(); }
+    }
+
+    // ---- remove confirmation dialog ------------------------------------
+    RemoveConfirmDialog {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        open: root.remove-confirm-open;
+        filename: root.remove-confirm-filename;
+
+        cancel() => { root.remove-confirm-open = false; }
+        confirm(delete-files) => {
+            root.remove-requested(root.remove-confirm-id, delete-files);
+            root.remove-confirm-open = false;
+            root.remove-confirm-id = "";
+            root.remove-confirm-filename = "";
+        }
+    }
+}

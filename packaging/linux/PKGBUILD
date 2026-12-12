@@ -1,0 +1,74 @@
+# Maintainer: Tide Maintainers <maintainers@tide.invalid>
+# AUR-style PKGBUILD: builds from the git tag with the system cargo.
+#
+#   makepkg -si
+#
+# Nothing outside glibc is needed at runtime: TLS is rustls (no OpenSSL), the
+# CLI/GUI are ordinary Rust binaries and the daemon is a plain user process.
+
+pkgname=tide
+pkgver=0.0.2.dev
+pkgrel=1
+pkgdesc='Multi-threaded, resumable download manager with a browser native-messaging host'
+arch=('x86_64' 'aarch64')
+# NOTE: this is the placeholder declared in Cargo.toml [workspace.package].
+# Replace it with the real upstream before publishing: it is both the package
+# home page and the git source below.
+url='https://example.invalid/tide'
+license=('MIT')
+depends=('glibc')
+makedepends=('cargo' 'rust')
+options=('!strip')  # [profile.release] already ships stripped binaries
+install=tide.install
+source=("git+${url}.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+build() {
+	cd "$srcdir/$pkgname"
+	export CARGO_TARGET_DIR=target
+	export CARGO_NET_RETRY=10
+
+	# Cargo.lock is committed for applications; use it whenever it is there.
+	local lock=()
+	[ -f Cargo.lock ] && lock=(--locked)
+
+	cargo build --release "${lock[@]}" \
+		-p tided -p tide-cli -p tide-host -p tide-gui
+}
+
+check() {
+	cd "$srcdir/$pkgname"
+	export CARGO_TARGET_DIR=target
+	local lock=()
+	[ -f Cargo.lock ] && lock=(--locked)
+	cargo test --release "${lock[@]}" -p tide-ipc -p tide-core
+}
+
+package() {
+	cd "$srcdir/$pkgname"
+
+	install -Dm755 target/release/tided     "$pkgdir/usr/bin/tided"
+	install -Dm755 target/release/tide      "$pkgdir/usr/bin/tide"
+	install -Dm755 target/release/tide-host "$pkgdir/usr/bin/tide-host"
+	install -Dm755 target/release/tide-gui  "$pkgdir/usr/bin/tide-gui"
+
+	install -Dm644 packaging/linux/tide.desktop \
+		"$pkgdir/usr/share/applications/tide.desktop"
+	install -Dm644 packaging/linux/tide.svg \
+		"$pkgdir/usr/share/icons/hicolor/scalable/apps/tide.svg"
+	install -Dm644 packaging/linux/tide-mime.xml \
+		"$pkgdir/usr/share/mime/packages/tide-mime.xml"
+
+	# Arch's systemd hook and the shared-mime-info/desktop-file-utils hooks
+	# refresh the caches, so only the files are installed here.
+	install -d "$pkgdir/usr/lib/systemd/user"
+	sed 's|^ExecStart=.*|ExecStart=/usr/bin/tided|' \
+		packaging/linux/tide.service > "$pkgdir/usr/lib/systemd/user/tide.service"
+	chmod 0644 "$pkgdir/usr/lib/systemd/user/tide.service"
+
+	install -Dm644 docs/INSTALL.md "$pkgdir/usr/share/doc/$pkgname/INSTALL.md"
+	install -Dm644 docs/LINUX.md   "$pkgdir/usr/share/doc/$pkgname/LINUX.md"
+	if [ -f LICENSE ]; then
+		install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	fi
+}

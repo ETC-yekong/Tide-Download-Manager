@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# Nothing privileged to do: the daemon is a per-user process that the user
+# manager will stop when the binary disappears. Warn on a still-running
+# instance so the removal does not look like a hang.
+if command -v pgrep >/dev/null 2>&1 && pgrep -x tided >/dev/null 2>&1; then
+	echo "note: a Tide daemon is still running; it will exit at your next logout." >&2
+fi
+
+exit 0

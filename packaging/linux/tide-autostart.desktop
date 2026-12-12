@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Tide
+GenericName=Download Manager Daemon
+Comment=Start the Tide download daemon at login
+Comment[zh_CN]=登录时启动 Tide 下载守护进程
+Exec=tided
+TryExec=tided
+Terminal=false
+NoDisplay=true
+Hidden=false
+X-GNOME-Autostart-enabled=true
+# Give the session a moment to bring up the network and D-Bus before we start
+# talking to portals; the daemon copes without them, this is only a nicety.
+X-GNOME-Autostart-Delay=2

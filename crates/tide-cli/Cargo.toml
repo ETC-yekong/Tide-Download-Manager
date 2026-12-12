@@ -1,0 +1,19 @@
+[package]
+name = "tide-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Tide command line client"
+
+[[bin]]
+name = "tide"
+path = "src/main.rs"
+
+[dependencies]
+tide-ipc = { workspace = true }
+tide-core = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }

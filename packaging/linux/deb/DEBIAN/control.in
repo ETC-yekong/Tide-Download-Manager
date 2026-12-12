@@ -1,0 +1,22 @@
+Package: tide
+Version: @VERSION@
+Section: net
+Priority: optional
+Architecture: @ARCH@
+Maintainer: Tide Maintainers <maintainers@tide.invalid>
+Installed-Size: @INSTALLED_SIZE@
+Depends: @DEPENDS@
+Recommends: ca-certificates
+Suggests: systemd, xdg-utils
+Homepage: https://example.invalid/tide
+Description: multi-threaded, resumable download manager
+ Tide is a segmented HTTP/HTTPS download manager split into a daemon
+ (tided), a scriptable CLI (tide) and a browser native-messaging host
+ (tide-host), plus an optional Wayland-native desktop UI (tide-gui).
+ .
+ The daemon runs as an ordinary user process: no root, no setuid and no
+ capabilities. It is started on demand by the CLI, the GUI or the browser
+ extension, or at login through the shipped systemd user unit
+ (/usr/lib/systemd/user/tide.service).
+ .
+ The browser extension itself is not packaged; see /usr/share/doc/tide/.

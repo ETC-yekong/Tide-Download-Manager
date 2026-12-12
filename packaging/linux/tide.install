@@ -1,0 +1,30 @@
+# pacman hooks installed by shared-mime-info and desktop-file-utils refresh the
+# caches for us; systemd user units are picked up by `systemctl --user
+# daemon-reload`, which only the user can run. So this file only prints advice.
+
+post_install() {
+	echo ':: Start the Tide daemon at login (recommended):'
+	echo '     systemctl --user daemon-reload'
+	echo '     systemctl --user enable --now tide.service'
+	echo ':: Wire the browser extension (ID from chrome://extensions):'
+	echo '     tide-host install --browser all --extension-id <id>'
+	echo ':: Verify with:  tide ping && tide ls'
+}
+
+post_upgrade() {
+	echo ':: Tide was upgraded. Restart the daemon to pick up the new binaries:'
+	echo '     systemctl --user restart tide.service'
+}
+
+pre_remove() {
+	echo ':: User data in ~/.config/tide and ~/.local/share/tide is not removed.'
+	echo ':: Remove it by hand if you want a clean slate.'
+}
+
+post_remove() {
+	echo ':: Remove the browser native-messaging manifests with:'
+	echo '     rm -f ~/.mozilla/native-messaging-hosts/com.tide.dm.json'
+	echo '     rm -f ~/.config/google-chrome/NativeMessagingHosts/com.tide.dm.json'
+	echo '     rm -f ~/.config/chromium/NativeMessagingHosts/com.tide.dm.json'
+	echo '     rm -f ~/.config/microsoft-edge/NativeMessagingHosts/com.tide.dm.json'
+}

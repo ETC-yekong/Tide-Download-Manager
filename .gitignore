@@ -1,0 +1,18 @@
+# Rust build artefacts
+/target/
+**/*.rs.bk
+
+# Local verification toolchain (installed by scripts/dev-setup.sh; not part of the project)
+/.toolchain/
+
+# Runtime / test artefacts
+*.tidepart
+*.tidemeta
+/tmp/
+.DS_Store
+/.smoke/
+/.smoke-win/
+*.log
+
+# Local native-messaging manifest backups (contain machine-specific IDs)
+scripts/manifest.original.json

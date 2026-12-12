@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Tide application icon: a download arrow dropping into a rising tide.
+     256x256, square, no text, safe-area margin >= 16px. Recolour by editing
+     the `sea` gradient stops only. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"
+     viewBox="0 0 256 256" version="1.1" role="img" aria-label="Tide">
+  <title>Tide</title>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff9a2e"/>
+      <stop offset="0.55" stop-color="#fb7a0a"/>
+      <stop offset="1" stop-color="#e05c00"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="0" y="0" width="256" height="256" rx="56" ry="56"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#sea)"/>
+    <!-- Download arrow: 32px shaft, 100px head, tip at y=168. -->
+    <path d="M112 44h32v72h34l-50 52-50-52h34z" fill="#ffffff"/>
+    <!-- Three crests of the tide. -->
+    <g fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round">
+      <path d="M26 190q25-16 50 0t50 0t50 0t50 0" stroke-opacity="0.95"/>
+      <path d="M26 208q25-16 50 0t50 0t50 0t50 0" stroke-opacity="0.70"/>
+      <path d="M26 226q25-16 50 0t50 0t50 0t50 0" stroke-opacity="0.45"/>
+    </g>
+  </g>
+</svg>

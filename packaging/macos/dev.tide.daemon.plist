@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tide daemon, per-user launchd agent.
+
+     Install it yourself with:
+
+         mkdir -p ~/Library/LaunchAgents ~/Library/Logs/Tide
+         sed "s|~/Library|$HOME/Library|g" dev.tide.daemon.plist \
+             > ~/Library/LaunchAgents/dev.tide.daemon.plist
+         launchctl bootstrap gui/"$(id -u)" \
+             ~/Library/LaunchAgents/dev.tide.daemon.plist
+
+     NOTE ON PATHS: launchd expands neither `~` nor `$HOME`. The `~/...` paths
+     below are written that way so the file stays portable and readable, and
+     are expanded by the sed above. The `install-agent` mode of
+     packaging/macos/build-app.sh does the same (and creates
+     ~/Library/Logs/Tide, which launchd does *not* create: if the directory is
+     missing the job fails to start).
+
+     /Applications/Tide.app is the default install location; use the `app`
+     option of the install-agent mode if the bundle lives elsewhere. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.tide.daemon</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Tide.app/Contents/MacOS/tided</string>
+	</array>
+
+	<key>RunAtLoad</key>
+	<true/>
+
+	<!-- Restart only when the daemon dies badly. A clean exit (exit code 0) is
+	     how tided reports "another instance already owns the socket", so it
+	     must not be restarted. -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+
+	<key>WorkingDirectory</key>
+	<string>~/Library/Application Support/Tide</string>
+
+	<key>StandardOutPath</key>
+	<string>~/Library/Logs/Tide/tided.log</string>
+	<key>StandardErrorPath</key>
+	<string>~/Library/Logs/Tide/tided.log</string>
+
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>Nice</key>
+	<integer>5</integer>
+
+	<!-- Ties the agent to the .app for "Open at Login" toggles in System
+	     Settings > General > Login Items (macOS 13+). -->
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>dev.tide.app</string>
+	</array>
+</dict>
+</plist>

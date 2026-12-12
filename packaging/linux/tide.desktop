@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Tide
+GenericName=Download Manager
+Comment=Multi-threaded, resumable download manager
+Comment[de]=Mehrteiliger Download-Manager mit Wiederaufnahme
+Comment[fr]=Gestionnaire de téléchargement multi-connexions
+Comment[zh_CN]=多线程断点续传下载管理器
+Comment[zh_TW]=多執行緒續傳下載管理器
+Exec=tide-gui %u
+TryExec=tide-gui
+Icon=tide
+Terminal=false
+StartupNotify=true
+StartupWMClass=Tide
+Categories=Network;FileTransfer;
+Keywords=download;manager;accelerator;resume;
+Keywords[de]=herunterladen;download;manager;
+Keywords[zh_CN]=下载;下载器;多线程;断点续传;
+MimeType=x-scheme-handler/tide;application/x-tide;
+Actions=NewDownload;
+
+[Desktop Action NewDownload]
+Name=New Download…
+Name[zh_CN]=新建下载…
+Exec=tide-gui --add %u

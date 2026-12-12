@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installed to /usr/share/mime/packages/tide-mime.xml (system) or
+     ~/.local/share/mime/packages/tide-mime.xml (per-user); run
+     `update-mime-database <dir>` afterwards.
+
+     Two types are registered:
+       x-scheme-handler/tide  - the tide:// URL scheme, claimed by tide.desktop
+                                (also listed in its MimeType= key).
+       application/x-tide     - a plain-text batch file with one URL per line,
+                                recognised by the .tide extension. Tide itself
+                                decides the file's content; no magic rule is
+                                declared so that a stray .tide file can never
+                                shadow a real type. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="x-scheme-handler/tide">
+    <comment>Tide download link</comment>
+    <comment xml:lang="de">Tide-Download-Link</comment>
+    <comment xml:lang="zh_CN">Tide 下载链接</comment>
+    <acronym>TIDE</acronym>
+    <expanded-acronym>Tide Download Manager Resource</expanded-acronym>
+    <generic-icon name="tide"/>
+  </mime-type>
+
+  <mime-type type="application/x-tide">
+    <comment>Tide download list</comment>
+    <comment xml:lang="de">Tide-Downloadliste</comment>
+    <comment xml:lang="zh_CN">Tide 下载列表</comment>
+    <sub-class-of type="text/plain"/>
+    <generic-icon name="tide"/>
+    <glob pattern="*.tide" weight="50"/>
+  </mime-type>
+</mime-info>
